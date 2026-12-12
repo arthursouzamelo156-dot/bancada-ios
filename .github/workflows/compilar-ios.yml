@@ -1,0 +1,52 @@
+name: Compilar BancadaHUD
+"on": workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-15
+    steps:
+      - name: Abrir o repositório
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Extrair o projeto
+        run: unzip -q BancadaHUD.zip
+
+      - name: Localizar o SDK e instalar o Theos
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk_path="$(xcrun --sdk iphoneos --show-sdk-path)"
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          printf 'SDK de iOS %s\n%s\n' "$sdk_version" "$sdk_path"
+          brew install ldid xz make
+          theos_dir="$RUNNER_TEMP/theos"
+          git clone --depth 1 --recurse-submodules https://github.com/theos/theos.git "$theos_dir"
+          mkdir -p "$theos_dir/sdks"
+          sdk_link="$theos_dir/sdks/iPhoneOS${sdk_version}.sdk"
+          if [[ ! -e "$sdk_link" ]]; then
+            ln -s "$sdk_path" "$sdk_link"
+          fi
+          test -r "$theos_dir/makefiles/common.mk"
+          printf 'THEOS=%s\n' "$theos_dir" >> "$GITHUB_ENV"
+
+      - name: Testar e compilar
+        working-directory: BancadaHUD
+        run: |
+          gmake test
+          gmake package
+          unzip -tq build/Bancada.ipa
+          test -s build/libBancadaKit.dylib
+
+      - name: Disponibilizar IPA e biblioteca
+        uses: actions/upload-artifact@v6
+        with:
+          name: Bancada-iOS
+          path: |
+            BancadaHUD/build/Bancada.ipa
+            BancadaHUD/build/libBancadaKit.dylib
+          if-no-files-found: error
